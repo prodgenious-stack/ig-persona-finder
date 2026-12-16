@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IG Persona Finder</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">IG Persona Finder</div>
+    <div class="status">
+      <span id="ig-status" class="pill">Instagram: checking…</span>
+      <span id="budget" class="pill">Actions today: –</span>
+      <button id="rapid" class="ghost" title="Rapid scores up to three batches together and uses saved profiles first. Instagram visits always follow Settings.">⚡ Rapid: off</button>
+      <button id="open-settings" class="ghost">Settings</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <button id="new-run" class="primary block">+ New run</button>
+      <h3>Runs</h3>
+      <ul id="runs" class="runs"></ul>
+    </aside>
+
+    <main>
+      <div id="ig-hold" role="status" class="card" hidden></div>
+      <!-- New run form -->
+      <section id="view-new" class="card">
+        <div class="form-head">
+          <div>
+            <h2>New run</h2>
+            <p class="muted">Describe the posts to search and the people you want. The more specific, the sharper the list.</p>
+          </div>
+          <div class="actions">
+            <select id="preset"><option value="">Load a preset…</option></select>
+            <button type="button" id="save-preset" class="ghost">Save as preset</button>
+            <button type="button" id="default-preset" class="ghost" hidden>☆ Make default</button>
+            <button type="button" id="delete-preset" class="ghost danger" hidden>Delete preset</button>
+          </div>
+        </div>
+
+        <div class="brief-bar">
+          <div>
+            <strong>Targeting brief (PDF)</strong>
+            <p class="hint" id="brief-status">Upload a PDF describing who you're after (ICP, offer, red flags). Gemini fills in the form and saves it as a preset you can edit any time.</p>
+          </div>
+          <button type="button" id="upload-brief" class="ghost">Upload PDF</button>
+          <input type="file" id="brief-file" accept="application/pdf" hidden>
+        </div>
+
+        <form id="run-form">
+          <fieldset>
+            <legend><span class="step">1</span> Content to search</legend>
+            <p class="hint">Which posts to look at. The people who like and comment on them become your leads.</p>
+            <div class="mode">
+              <span class="mode-label">Find posts by</span>
+              <label class="radio"><input type="radio" name="discoveryMode" value="auto"> Gemini picks hashtags and search phrases</label>
+              <label class="radio"><input type="radio" name="discoveryMode" value="exact"> Exact searches I give it</label>
+              <label class="radio"><input type="radio" name="discoveryMode" value="current"> The Instagram page I have open</label>
+            </div>
+            <div class="current-only open-page">
+              <span id="open-page">Checking your Instagram tab…</span>
+              <span class="hint">Only this page is used: a search, hashtag, profile or single post. Open the page you want in your Instagram tab before pressing Start. It's reloaded once so its post data can be read, then scrolled (see Volume and limits).</span>
+            </div>
+            <label class="exact-only"><span>Searches to open <span class="opt">· one per line</span></span>
+              <textarea name="exactSearches" rows="3" placeholder="real estate lead generation&#10;#realtortips&#10;https://www.instagram.com/explore/search/keyword/?q=listing%20appointments"></textarea>
+              <span class="hint">A keyword, a #hashtag, or an Instagram search link. Each one is opened in the Instagram tab and its results are read, with no hashtag guessing.</span>
+            </label>
+            <label><span>Topic <span class="opt not-auto">· optional here; used to judge how relevant each post is</span></span>
+              <input name="query" placeholder="e.g. real estate marketing and lead generation for agents">
+            </label>
+            <div class="grid2">
+              <label class="auto-only"><span>Hashtags to include <span class="opt">· optional</span></span>
+                <input name="seedHashtags" placeholder="e.g. realestatemarketing, realtortips">
+                <span class="hint">Searched first. Gemini adds more around the topic.</span>
+              </label>
+              <label><span>Skip posts about <span class="opt">· optional</span></span>
+                <input name="avoid" placeholder="e.g. just listed, open house, giveaway">
+                <span class="hint">Posts whose caption mentions any of these are skipped before ranking.</span>
+              </label>
+            </div>
+            <div class="grid3">
+              <label>Min likes
+                <input name="minLikes" type="number" min="0">
+                <span class="hint">Ads and paid partnerships are exempt.</span>
+              </label>
+              <label>Min video length (seconds)
+                <input name="minVideoSeconds" type="number" min="0" max="600">
+              </label>
+              <label class="check"><span><input name="videoOnly" type="checkbox"> Videos only</span>
+                <span class="hint">Skip photos and carousels.</span>
+              </label>
+            </div>
+            <div class="checks">
+              <label class="inline"><input type="checkbox" name="relaxLikes"> If it runs out of posts before Leads wanted, lower Min likes (down to 100)</label>
+              <label class="inline not-auto"><input type="checkbox" name="expandSearches"> When these searches run dry, also search related hashtags</label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend><span class="step">2</span> People to find</legend>
+            <p class="hint">Who counts as a lead. Gemini scores every engager against this.</p>
+            <label>Who they are
+              <textarea name="persona" required rows="3" placeholder="e.g. Licensed real estate agents and team leads who post their own content and want more seller and buyer leads"></textarea>
+            </label>
+            <div class="grid2">
+              <label><span>Roles to include <span class="opt">· optional</span></span>
+                <input name="roles" placeholder="e.g. realtor, real estate agent, broker, team lead">
+              </label>
+              <label><span>Roles to exclude <span class="opt">· optional</span></span>
+                <input name="excludeRoles" placeholder="e.g. mortgage lenders, wholesalers">
+                <span class="hint">Checked against the full profile. A shared word in a name won’t rule someone out.</span>
+              </label>
+              <label><span>Location</span>
+                <div class="row">
+                  <select name="country">
+                    <option value="">Anywhere</option>
+                    <option value="United States">United States</option>
+                    <option value="Canada">Canada</option>
+                    <option value="United States or Canada">US or Canada</option>
+                  </select>
+                  <input name="location" class="grow" placeholder="State, city or region (optional), e.g. Texas or Austin, TX">
+                </div>
+                <div class="row">
+                  <select name="locationMode">
+                    <option value="only">Only leads in this location</option>
+                    <option value="prefer">Prefer it, don't require it</option>
+                  </select>
+                  <label class="inline"><input type="checkbox" name="excludeUnknownLocation"> Also drop leads whose location can't be told</label>
+                </div>
+                <span class="hint">Worked out from each lead's bio, name, city or brokerage, and phone area code. Use places only, not market types.</span>
+              </label>
+              <label><span>Keywords to look for <span class="opt">· optional</span></span>
+                <input name="keywords" placeholder="e.g. realtor, broker, eXp, Keller Williams">
+                <span class="hint">Matched in bios and names. Each match adds to the score.</span>
+              </label>
+            </div>
+            <div class="grid3">
+              <label>Min followers <input name="minFollowers" type="number" min="0" placeholder="Any"></label>
+              <label>Max followers <input name="maxFollowers" type="number" min="0" placeholder="Any"></label>
+              <label class="check"><span><input name="publicOnly" type="checkbox"> Public accounts only</span>
+                <span class="hint">Private accounts rarely list contact details.</span>
+              </label>
+            </div>
+            <label><span>Interested comments <span class="opt">· optional</span></span>
+              <input name="intentKeywords" placeholder="e.g. interested, more info, how much, dm me">
+              <span class="hint">Only commenters whose comment contains one of these are added, as priority leads. Leave empty to skip comments entirely (faster).</span>
+            </label>
+            <div class="grid3">
+              <label>Leads wanted
+                <input name="leadsWanted" type="number" min="0" max="2000" required>
+                <span class="hint">Starts with the first qualifying post and stops at your lead target. Enter 0 to use post and profile limits instead.</span>
+              </label>
+              <label class="check"><span><input name="leadsNeedContact" type="checkbox"> Only count leads with a phone or email</span>
+                <span class="hint">Matches without contact info are still listed, just not counted.</span>
+              </label>
+            </div>
+            <label class="check"><span><input name="skipPreviousLeads" type="checkbox" checked> Skip leads found in older runs</span>
+              <span class="hint">Only exact Instagram usernames from past leads are skipped. People with similar names or the same brokerage stay eligible.</span>
+            </label>
+            <label>Extra usernames to skip (optional)
+              <textarea name="excludedUsernames" rows="2" placeholder="@alex.agent, @sam_homes"></textarea>
+              <span class="hint">Enter exact usernames or Instagram profile links, separated by commas or new lines.</span>
+            </label>
+            <label><span>Detailed brief <span class="opt">· optional</span></span>
+              <textarea name="brief" rows="5" placeholder="Anything the fields above can't capture: what makes someone a great lead, red flags, examples. Filled automatically from an uploaded PDF."></textarea>
+              <span class="hint">Sent with every post and profile check, so keep it focused. Longer than about 3,000 characters gets cut.</span>
+            </label>
+          </fieldset>
+
+          <details>
+            <summary>Volume and limits</summary>
+            <div class="grid">
+              <label>Times to scroll each search page <input name="searchScrolls" type="number" min="0" max="30"></label>
+              <label class="auto-only">Extra hashtags Gemini adds <input name="searchHashtags" type="number" min="1" max="30"></label>
+              <label class="auto-only">Search phrases to pull from <input name="searchKeywords" type="number" min="0" max="15"></label>
+              <label>Posts to consider before using text similarity <input name="judgeTop" type="number" min="5" max="300"></label>
+              <label>Min relevance (0–10) <input name="minRelevance" type="number" min="0" max="10"></label>
+              <label>Max posts (when Leads wanted is 0) <input name="topPosts" type="number" min="1" max="200"></label>
+              <label>Likers to read per post <input name="maxLikers" type="number" min="0" max="1000"></label>
+              <label>Max profiles (when Leads wanted is 0) <input name="maxProfiles" type="number" min="0" max="3000"></label>
+            </div>
+          </details>
+
+          <div class="form-foot">
+            <button id="start-run" class="primary" type="submit">Start run</button>
+            <span class="hint" id="estimate"></span>
+          </div>
+        </form>
+      </section>
+
+      <!-- Run view -->
+      <section id="view-run" hidden>
+        <div class="card run-head">
+          <div>
+            <h2 id="run-title"></h2>
+            <p id="run-persona" class="muted"></p>
+            <p id="run-criteria" class="muted"></p>
+            <p id="run-progress" class="progress"></p>
+            <p id="run-speed" class="muted"></p>
+            <p id="run-cost" class="muted"></p>
+            <label class="inline"><input id="run-skip-previous" type="checkbox"> Skip leads found in older runs</label>
+            <p class="hint">Only exact usernames are skipped. Pause to edit, then resume.</p>
+            <details id="name-settings">
+              <summary>Extra usernames to skip</summary>
+              <textarea id="run-excluded" aria-label="Extra usernames to skip" rows="2" placeholder="@alex.agent, @sam_homes"></textarea>
+              <button id="save-excluded" class="ghost">Save usernames</button>
+              <span class="hint" id="excluded-status" role="status"></span>
+            </details>
+          </div>
+          <div class="actions">
+            <button id="show-ig" class="ghost">Show Instagram tab</button>
+            <button id="pause" class="ghost" hidden>Pause</button>
+            <button id="resume" class="primary" hidden>Resume</button>
+            <button id="segment-run" class="ghost" hidden>Group leads into segments</button>
+            <button id="delete" class="ghost danger">Delete</button>
+          </div>
+        </div>
+
+        <ol id="stages" class="stages"></ol>
+        <p id="run-error" class="error" hidden></p>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Log</h3>
+          </div>
+          <pre id="log" class="log"></pre>
+        </div>
+
+        <div class="card" id="segments-card" hidden>
+          <h3>Persona segments</h3>
+          <div id="segments" class="segments"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Leads <span id="lead-count" class="muted"></span></h3>
+            <div class="actions">
+              <select id="segment-filter"><option value="">All segments</option></select>
+              <label class="inline"><input type="checkbox" id="matches-only" checked> Fit ≥ 6 only</label>
+              <label class="inline" id="in-area-wrap"><input type="checkbox" id="in-area-only" checked> Target area only</label>
+              <button id="export-calls" class="ghost">Export call list</button>
+              <button id="export-leads" class="ghost">Export CSV</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="leads">
+              <thead><tr>
+                <th>Account</th><th>Score</th><th>Fit</th><th>Posts</th>
+                <th>Followers</th><th>Location</th><th>Contact</th><th>Segment</th><th>Keywords</th><th>Tags</th><th>Why</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Posts <span id="post-count" class="muted"></span></h3>
+            <button id="export-posts" class="ghost">Export CSV</button>
+          </div>
+          <div class="table-wrap">
+            <table id="posts">
+              <thead><tr><th>Post</th><th>Relevance</th><th>Picked</th><th>Type</th><th>Likes</th><th>Views</th><th>Source</th><th>Why</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings -->
+  <dialog id="settings">
+    <form method="dialog" id="settings-form">
+      <h2>Settings</h2>
+      <label>Gemini API key
+        <input name="geminiKey" type="password" autocomplete="off">
+        <span class="hint" id="key-source"></span>
+      </label>
+      <div class="grid">
+        <label>Model <input name="model"></label>
+        <label>Embedding model <input name="embedModel"></label>
+        <label>Min delay (s) <input name="minDelay" type="number" step="0.5" min="1"></label>
+        <label>Max delay (s) <input name="maxDelay" type="number" step="0.5" min="1"></label>
+        <label>Cooldown every N actions <input name="breakEvery" type="number" min="0"><span class="hint">0 turns cooldowns off.</span></label>
+        <label>Cooldown min (s) <input name="breakMin" type="number" min="0"></label>
+        <label>Cooldown max (s) <input name="breakMax" type="number" min="0"></label>
+        <label>Daily action budget <input name="dailyBudget" type="number" min="10"></label>
+      </div>
+      <p class="hint">Changes apply straight away, including to a run in progress. Instagram rate-limits per account. Shorter delays or a higher budget increase the risk of an action block.</p>
+      <div class="actions end">
+        <button value="cancel" class="ghost">Cancel</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="dashboard.js"></script>
+</body>
+</html>
