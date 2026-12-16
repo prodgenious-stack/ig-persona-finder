@@ -1,0 +1,4 @@
+extension/config.local.js
+.DS_Store
+.env*
+backup-before-*/

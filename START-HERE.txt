@@ -1,0 +1,17 @@
+IG Persona Finder 0.1.5 for Mac
+
+1. Keep the run paused. Close the old dashboard tab.
+2. Extract the ZIP. Open Terminal in the extracted folder and run zsh Update.command.
+3. In the same Chrome profile, open chrome://extensions and click Reload on IG Persona Finder. Check that the version is 0.1.5.
+4. Once Instagram loads normally, refresh the search tab once. Reopen the extension, select the saved run and press Resume.
+
+Keep the existing extension installed. Removing it can clear saved runs. Loading the extracted folder as a separate extension gives it different storage.
+
+The updater verifies the four changed files, backs up the originals beside your installed extension, then updates them in place. The local key file and browser storage are left alone. If the updater detects other edits, it stops.
+
+To apply the update manually to a stock 0.1.4 installation, copy only content.js, dashboard.js, lib/ig.js and manifest.json into their corresponding locations in ~/instagram Like automaiton/extension/. Keep the rest of the folder intact. Follow steps 3 and 4.
+
+This update reuses the saved search when possible. When a fresh page is needed it waits for the new document. A missing listener can reconnect, while a request with an unknown outcome stays paused. If the tab shows an Instagram limit, wait until the limit clears before resuming.
+
+Run the offline tests from this folder with Node 20.17 or later using
+node --experimental-default-type=module --test tests/*.mjs
