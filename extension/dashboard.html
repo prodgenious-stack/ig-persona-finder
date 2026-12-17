@@ -63,7 +63,7 @@
             </div>
             <div class="current-only open-page">
               <span id="open-page">Checking your Instagram tab…</span>
-              <span class="hint">Only this page is used: a search, hashtag, profile or single post. Open the page you want in your Instagram tab before pressing Start. It's reloaded once so its post data can be read, then scrolled (see Volume and limits).</span>
+              <span class="hint">Only this page is used: a search, hashtag, profile or single post. Open the page you want in your Instagram tab before pressing Start. The run can scroll deeper on that page. It pauses when it runs out of qualifying posts.</span>
             </div>
             <label class="exact-only"><span>Searches to open <span class="opt">· one per line</span></span>
               <textarea name="exactSearches" rows="3" placeholder="real estate lead generation&#10;#realtortips&#10;https://www.instagram.com/explore/search/keyword/?q=listing%20appointments"></textarea>
@@ -95,8 +95,10 @@
               </label>
             </div>
             <div class="checks">
+              <label class="inline"><input type="checkbox" name="leadGenOnly"> Only posts teaching agents how to get leads or clients</label>
+              <span class="hint">Requires clear evidence in the caption, even for direct links. Hashtags alone don’t count.</span>
               <label class="inline"><input type="checkbox" name="relaxLikes"> If it runs out of posts before Leads wanted, lower Min likes (down to 100)</label>
-              <label class="inline not-auto"><input type="checkbox" name="expandSearches"> When these searches run dry, also search related hashtags</label>
+              <label class="inline exact-only"><input type="checkbox" name="expandSearches"> When these searches run dry, also search related hashtags</label>
             </div>
           </fieldset>
 
@@ -147,7 +149,7 @@
             </div>
             <label><span>Interested comments <span class="opt">· optional</span></span>
               <input name="intentKeywords" placeholder="e.g. interested, more info, how much, dm me">
-              <span class="hint">Only commenters whose comment contains one of these are added, as priority leads. Leave empty to skip comments entirely (faster).</span>
+              <span class="hint">Matching comments get priority. When few likes load, other commenters may also be checked. Leave blank to skip comments.</span>
             </label>
             <div class="grid3">
               <label>Leads wanted

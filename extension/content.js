@@ -155,25 +155,26 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
 
   const userLinks = (root) => new Set([...root.querySelectorAll("a[href]")].map((a) => usernameFromHref(a.href)).filter(Boolean));
 
-  /** The open "Likes" dialog, told apart from other pop-ups by its heading (or, failing that, a list of accounts). */
+  // A list of account links alone could be recommendations or a share dialog.
+  const postCode = path => path.match(/^\/(?:[\w.]+\/)?(?:p|reels?)\/([\w-]+)(?:\/|$)/)?.[1];
   function likesDialog() {
     const dialogs = [...document.querySelectorAll('div[role="dialog"]')];
-    return dialogs.find((d) => /(^|\n)\s*Likes\s*(\n|$)/.test(d.innerText.slice(0, 300)))
-      || dialogs.find((d) => userLinks(d).size >= 3);
+    return dialogs.find((d) => /(^|\n)\s*Likes\s*(\n|$)/.test(d.innerText.slice(0, 300)));
   }
 
   /** Things on a post page that open the likes list, most reliable first. */
   function likeTriggers() {
-    const scope = document.querySelector("main") || document.body;
+    const scope = document.querySelector("main article, article") || document.querySelector("main") || document.body;
     const ranked = [[], [], [], []];
     const href = scope.querySelector('a[href*="/liked_by/"]');
-    if (href) ranked[0].push(href);
+    if (href && postCode(new URL(href.href).pathname) === postCode(location.pathname)) ranked[0].push(href);
     for (const el of scope.querySelectorAll("a, span, div, button")) {
       const t = el.textContent.trim();
       if (!t || t.length > 40 || el.children.length > 4) continue;
       const rank = /^[\d.,]+\s*[KkMm]?\s+likes?$/i.test(t) ? 1 : /^others$/i.test(t) ? 2 : /^liked by\b/i.test(t) ? 3 : -1;
       if (rank < 0) continue;
       const target = el.closest('a, [role="button"], button') || el;
+      if (target.href && postCode(new URL(target.href).pathname) !== postCode(location.pathname)) continue;
       if (!ranked.flat().includes(target)) ranked[rank].push(target);
     }
     return ranked.flat().slice(0, 4);
@@ -272,7 +273,10 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
   /** Read commenters (username + text) from the post page, loading more a few times. */
   async function collectComments({ rounds = 2, exclude = [] }) {
     const skip = new Set(exclude.map((u) => u.toLowerCase()));
-    const scope = document.querySelector("article") || document.querySelector("main") || document.body;
+    // Never read profiles from the likes page, suggested posts or page navigation as comments.
+    if (/\/liked_by\/?$/.test(location.pathname)) return { comments: [] };
+    const scope = document.querySelector("article") || document.querySelector("main");
+    if (!scope) return { comments: [] };
 
     for (let i = 0; i < rounds; i++) {
       const more = scope.querySelector('svg[aria-label="Load more comments"]')?.closest('button, [role="button"]');
@@ -310,6 +314,8 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
           .replace(/\s+/g, " ").trim();
         if (text) break;
       }
+      const comment = a.closest("li, [role='listitem']") || row;
+      if (!comment.querySelector("time") && !/\bReply\b/i.test(comment.innerText)) continue;
       if (!text || text.length > 600) continue;
       comments.set(u, { username: u, text: text.slice(0, 300) });
       mark(a);
@@ -425,18 +431,20 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
 
   /** On a hashtag or keyword search page: scroll the results grid a few times, then pull full post data
    *  (caption, likes, type, length) out of what the page loaded, plus any data embedded in the HTML. */
-  async function collectSearchResults({ scrolls = 3 }) {
+  async function collectSearchResults({ scrolls = 3, directCode }) {
     const { findMedia } = await import(chrome.runtime.getURL("lib/parse.js"));
-    await waitFor(() => document.querySelector('a[href*="/p/"], a[href*="/reel/"]') || pageState().notFound, 15000);
+    const links = 'main a[href*="/p/"], main a[href*="/reel/"], main a[href*="/reels/"]';
+    await waitFor(() => document.querySelector(directCode ? "article, main h1" : links) || pageState().notFound, 15000);
     // Scroll on its own while the page keeps loading new posts: jump to the bottom (that's what makes Instagram load
     // the next batch), and stop once 3 scrolls in a row bring nothing new, or at a safety limit.
     const grid = new Set();
+    if (directCode && postCode(location.pathname) === directCode) grid.add(directCode);
     const limit = Math.max(0, scrolls);
     let dry = 0;
-    for (let i = 0; i <= limit; i++) {
+    for (let i = 0; !directCode && i <= limit; i++) {
       const before = grid.size;
-      for (const a of document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]')) {
-        const code = (a.getAttribute("href").match(/\/(?:p|reel)\/([\w-]+)/) || [])[1];
+      for (const a of document.querySelectorAll(links)) {
+        const code = postCode(new URL(a.href).pathname);
         if (code && !grid.has(code)) {
           grid.add(code);
           mark(a, true);
@@ -453,7 +461,10 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
       .map((el) => el.textContent).filter((t) => /"(code|shortcode)":"/.test(t));
     const posts = new Map();
     for (const text of [...captured, ...embedded]) {
-      for (const obj of parsePayload(text)) for (const post of findMedia(obj)) if (!posts.has(post.pk)) posts.set(post.pk, post);
+      for (const obj of parsePayload(text)) for (const post of findMedia(obj)) {
+        // Captured responses include preloads and stale searches. Only grid links identify this page's posts.
+        if (grid.has(post.code) && !posts.has(post.pk)) posts.set(post.pk, post);
+      }
     }
     return { posts: [...posts.values()], gridCount: grid.size, payloads: captured.size + embedded.length };
   }
@@ -475,7 +486,8 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
       igFetch(msg).then(sendResponse);
       return true;
     } else if (msg.type === "ig-action") {
-      if (msg.documentId && msg.documentId !== documentId) {
+      if ((msg.documentId && msg.documentId !== documentId) ||
+          (msg.args?.expectedCode && msg.args.expectedCode !== postCode(location.pathname))) {
         sendResponse({ ok: false, pageChanged: true, state: pageState() });
         return;
       }

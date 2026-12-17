@@ -1,7 +1,7 @@
 import { estimateCost, Gemini } from "./lib/gemini.js";
 import { InstagramClient, instagramTab, getHold, HOLD_KEY } from "./lib/ig.js";
 import { isMatch, locationAllowed, overlap, Pipeline, stagesFor } from "./lib/pipeline.js";
-import { isExcluded, parseUsernames } from "./lib/leads.js";
+import { engagementSources, isExcluded, parseUsernames } from "./lib/leads.js";
 import * as store from "./lib/store.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -214,11 +214,12 @@ function builtinPresets() {
     name: "Strata: Realtors (ICP v2)",
     builtin: true,
     values: {
+      discoveryMode: "current",
       query: "how realtors get more leads, listings and clients: real estate lead generation and prospecting",
-      seedHashtags: "realestateleads, realtorleads, realestateleadgeneration, realestateprospecting, realtortips, realestatecoach",
+      seedHashtags: "realestateleads, realtorleads, realestateleadgeneration, realestateprospecting, sellerleads, listingappointments",
       avoid: "just listed, just sold, giveaway, motivational quotes, memes, home staging, video editing, drone footage, listing photography",
       intentKeywords: "interested, more info, details, how much, price, dm me, send me, sign me up, need this, how do I",
-      minLikes: 200, minVideoSeconds: 10, videoOnly: true,
+      minLikes: 200, minVideoSeconds: 10, videoOnly: true, leadGenOnly: true, expandSearches: false,
       persona: "Practicing residential real estate agents (solo agents or small team leads with 1-5 agents) who sell homes for a living, "
         + "of any follower count. Everyday working agents, not real estate influencers, content creators or coaches.",
       roles: "realtor, real estate agent, broker associate, listing agent, team lead",
@@ -448,6 +449,7 @@ $("#run-form").addEventListener("submit", async (e) => {
     fromOpenPage = url;
     exactSearches = [url];
     options.discoveryMode = "exact";
+    options.expandSearches = false;
   }
   if (options.discoveryMode === "exact" && !exactSearches.length) return alert("Add at least one search to open, one per line.");
   // Without a topic, the searches themselves are used to judge relevance.
@@ -666,6 +668,7 @@ function renderRun() {
     c.location ? `Location: ${c.location} (${c.locationMode === "prefer" ? "preferred" : `only${c.excludeUnknownLocation ? ", unknown dropped" : ""}`})` : "",
     c.minFollowers != null || c.maxFollowers != null ? `Followers: ${c.minFollowers ?? 0}–${c.maxFollowers ?? "any"}` : "",
     run.keywords?.length ? `Keywords: ${run.keywords.join(", ")}` : "",
+    run.options.leadGenOnly ? "Lead generation only" : "",
     c.fromOpenPage ? `Only the open page: ${c.fromOpenPage}`
       : run.options.discoveryMode === "exact" ? `Exact searches: ${c.exactSearches.join(" · ")}` : "",
     c.avoid?.length ? `Skipping posts about: ${c.avoid.join(", ")}` : "",
@@ -755,7 +758,8 @@ function renderLeads(run) {
         <div class="sub">${esc(u.profile?.fullName || u.fullName)}${u.profile?.isPrivate ? " · private" : ""}</div></td>
       <td class="num score">${u.score?.toFixed(1)}</td>
       <td class="num">${u.fit}</td>
-      <td class="num">${overlap(u)}</td>
+      <td class="num">${overlap(u)}
+        ${engagementSources(u, run).map(s => `<div class="sub"><a href="${esc(s.url)}" target="_blank" rel="noopener">${s.kind}</a></div>`).join("")}</td>
       <td class="num">${fmt(u.profile?.followers)}</td>
       <td>${esc(u.location || "")}${run.criteria?.location && u.inArea === "no" ? ' <span class="tag-out">outside area</span>'
         : run.criteria?.location && u.inArea !== "yes" ? ' <span class="sub">location unknown</span>' : ""}</td>
@@ -763,7 +767,7 @@ function renderLeads(run) {
       <td>${esc(u.segment || "")}</td>
       <td>${esc((u.keywordHits || []).join(", "))}</td>
       <td>${esc(u.tags)}</td>
-      <td class="why">${u.intent ? `<div class="interest">💬 Interested: “${esc(u.comments[0]?.text || "")}”</div>` : ""}${esc(u.reason)}</td>
+      <td class="why">${u.intent ? `<div class="interest">💬 Matched comment “${esc(u.intentText || u.intent)}”</div>` : ""}${esc(u.reason)}</td>
     </tr>`).join("") || `<tr><td colspan="11" class="muted">No scored leads yet.</td></tr>`;
 }
 
@@ -782,7 +786,8 @@ function renderPosts(run) {
       <td class="num">${fmt(p.likeCount)}</td>
       <td class="num">${fmt(p.views)}</td>
       <td>${esc(p.sources.join(", "))}</td>
-      <td class="why">${p.filtered ? `Skipped: ${esc(p.filtered)}` : esc(p.reason || (p.caption || "").slice(0, 140))}</td>
+      <td class="why">${p.filtered ? `Skipped: ${esc(p.filtered)}` : esc(p.reason || (p.caption || "").slice(0, 140))}
+        ${p.leadGenEvidence ? `<div class="sub">“${esc(p.leadGenEvidence)}”</div>` : ""}</td>
     </tr>`).join("") || `<tr><td colspan="8" class="muted">No posts yet.</td></tr>`;
 }
 
@@ -813,10 +818,11 @@ $("#export-leads").addEventListener("click", () => {
     u.intent ? 1 : 0, u.segment, (u.keywordHits || []).join("; "), u.tags, u.reason,
     u.profile?.followers, u.profile?.following, u.profile?.postsCount, u.profile?.isPrivate ? 1 : 0,
     u.profile?.externalUrl, u.profile?.biography, u.comments.map((c) => c.text).join(" | "),
+    engagementSources(u, viewRun).map(s => s.kind + " " + s.url).join(" | "),
   ]);
   downloadCsv(`run${viewRun.id}_leads.csv`,
     ["username", "url", "full_name", "phone", "time_zone", "email", "contact_source", "location", "in_target_area", "score", "fit", "posts_engaged", "interested", "segment", "keyword_matches", "tags",
-     "reason", "followers", "following", "posts", "is_private", "external_url", "profile_text", "comments"], rows);
+     "reason", "followers", "following", "posts", "is_private", "external_url", "profile_text", "comments", "engagement_sources"], rows);
 });
 
 // One line per lead with a phone, in the "Name - (954) 615-7935 EST" format.
@@ -836,10 +842,10 @@ $("#export-posts").addEventListener("click", () => {
     .sort((a, b) => (b.relevance ?? -1) - (a.relevance ?? -1))
     .map((p) => [`https://www.instagram.com/p/${p.code}/`, p.author, postType(p), p.videoSeconds, p.isAd ? 1 : 0, p.relevance,
       p.embed?.toFixed(3), p.selected ? 1 : 0, p.likeCount, p.views, p.commentCount, p.sources.join(" "), p.filtered || "",
-      p.reason, p.caption]);
+      p.reason, p.caption, p.leadGenEvidence]);
   downloadCsv(`run${viewRun.id}_posts.csv`,
     ["url", "author", "type", "video_seconds", "is_ad", "relevance", "text_similarity", "picked", "likes", "views", "comments",
-     "sources", "skipped_because", "reason", "caption"], rows);
+     "sources", "skipped_because", "reason", "caption", "lead_gen_evidence"], rows);
 });
 
 // --- settings ------------------------------------------------------------
