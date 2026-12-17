@@ -1,17 +1,10 @@
-IG Persona Finder 0.1.5 for Mac
+IG Persona Finder 0.1.6 for Mac
 
-1. Keep the run paused. Close the old dashboard tab.
-2. Extract the ZIP. Open Terminal in the extracted folder and run zsh Update.command.
-3. In the same Chrome profile, open chrome://extensions and click Reload on IG Persona Finder. Check that the version is 0.1.5.
-4. Once Instagram loads normally, refresh the search tab once. Reopen the extension, select the saved run and press Resume.
+1. Pause any running job and close its dashboard.
+2. Unzip the download. Open Terminal in the extracted folder and run zsh Update.command
+3. In the same browser profile, open chrome://extensions and reload IG Persona Finder. Check that it shows 0.1.6. Refresh the Instagram tab.
+4. Open your Instagram search. Start a NEW run with the built-in Strata preset. Verify the URL shown under “The Instagram page I have open” before starting. Set Leads wanted to your target.
 
-Keep the existing extension installed. Removing it can clear saved runs. Loading the extracted folder as a separate extension gives it different storage.
+Keep the existing extension installed to preserve browser storage. The updater recognizes the original 0.1.5 release and the lead-run-improvements branch at e4a72fb. It checks file hashes and backs up changed files beside the original extension. It leaves local configuration and browser data alone. If you have a different installation path, update the files in your existing extension folder manually, keeping config.local.js.
 
-The updater verifies the four changed files, backs up the originals beside your installed extension, then updates them in place. The local key file and browser storage are left alone. If the updater detects other edits, it stops.
-
-To apply the update manually to a stock 0.1.4 installation, copy only content.js, dashboard.js, lib/ig.js and manifest.json into their corresponding locations in ~/instagram Like automaiton/extension/. Keep the rest of the folder intact. Follow steps 3 and 4.
-
-This update reuses the saved search when possible. When a fresh page is needed it waits for the new document. A missing listener can reconnect, while a request with an unknown outcome stays paused. If the tab shows an Instagram limit, wait until the limit clears before resuming.
-
-Run the offline tests from this folder with Node 20.17 or later using
-node --experimental-default-type=module --test tests/*.mjs
+Older runs keep their original criteria and collected accounts. Start fresh for the new filter. When a search runs out, choose a new page and start another run. Keep “Skip previous leads” enabled to avoid duplicates. Respect Instagram limits and any dashboard cooldown.

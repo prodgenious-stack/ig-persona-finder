@@ -1,6 +1,14 @@
 # IG Persona Finder
 
-A Chrome extension for finding and reviewing Instagram leads. Version 0.1.5 fixes a timing issue that could disconnect the dashboard when a search page was still loading.
+A Chrome extension for finding and reviewing Instagram leads.
+
+## Version 0.1.6
+
+Start a **new run** with **Strata: Realtors (ICP v2)**. It defaults to your open Instagram page and requires posts to teach agents how to get leads or clients. Check the displayed URL and choose your lead target. Older runs and custom presets keep their existing criteria. You can enable the filter on other presets under Content to search.
+
+- Open-page runs stay on that source for discovery. They may scroll deeper and visit qualifying posts and profiles. When the page runs dry, start a new run on a different search. Exact searches can use related hashtags only if you enable that option.
+- The strict filter screens captions locally, then asks Gemini to identify the main lesson and quote supporting caption text during ranking. It skips unsupported links and can miss relevant videos whose only evidence is audio, on-screen text or hashtags.
+- Check the Posts tab for evidence and the Leads table or CSV for like and comment links. Strict mode skips historical liker lists. Engagement does not establish buying intent. Profile information can still come from the existing cache.
 
 ## Install
 
@@ -8,7 +16,7 @@ A Chrome extension for finding and reviewing Instagram leads. Version 0.1.5 fixe
 2. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the `extension` folder containing `manifest.json`.
 3. Sign in to Instagram in the same browser profile. Open the extension dashboard and enter your own Gemini API key in **Settings**.
 
-## Update from version 0.1.4 on Mac
+## Update from version 0.1.5 on Mac
 
 If you have the existing installation at `~/instagram Like automaiton/extension`, follow [START-HERE.txt](START-HERE.txt). The Mac updater checks the installed files and backs them up before replacing them. Keep your existing extension installed to retain local run history.
 
