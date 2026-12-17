@@ -43,3 +43,15 @@ export const isExcluded = (u) => Boolean(u.previousLeadRun || u.usernameExcluded
 export const isLead = (u, run) => !isExcluded(u) && isMatch(u) && locationAllowed(u, run.criteria);
 export const countLeads = (run) => Object.values(run.users).filter((u) =>
   isLead(u, run) && (!run.options.leadsNeedContact || u.phone || u.email)).length;
+
+/** Keep the interaction and its source together, even if a user both liked and commented. */
+export function engagementSources(user, run) {
+  const sources = [];
+  for (const [kind, ids] of [["Like", user.likes], ["Comment", user.comments.map(c => c.postPk)]]) {
+    for (const id of new Set(ids)) {
+      const code = run.posts[id]?.code;
+      if (code) sources.push({ kind, url: `https://www.instagram.com/p/${code}/` });
+    }
+  }
+  return sources;
+}

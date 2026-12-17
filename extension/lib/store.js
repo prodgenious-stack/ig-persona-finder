@@ -26,7 +26,8 @@ export const DEFAULT_OPTIONS = {
   searchKeywords: 5,  // search phrases to pull posts from (API)
   minLikes: 500,      // posts below this are skipped, unless flagged as an ad / paid partnership
   relaxLikes: true,   // when out of posts before the leads target, halve Min likes (down to 100)
-  expandSearches: true, // exact searches / open page: when they run dry, also search related hashtags
+  expandSearches: false, // explicit opt-in for exact searches only
+  leadGenOnly: false, // require caption evidence and a positive topic judgment
   videoOnly: true,    // skip photos and carousels
   minVideoSeconds: 10, // skip clips shorter than this
   judgeTop: 40,       // posts sent to the Gemini judge
