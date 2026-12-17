@@ -6,9 +6,9 @@ export function locationAllowed(u, c) {
 }
 
 
-/** A good match. People who commented interest need a lower fit, because they've already raised their hand. */
+/** A good match. An interested comment raises priority, not the score: the bar is the same for everyone. */
 export function isMatch(u) {
-  return u.fit != null && u.fit >= (u.intent ? 4 : 6);
+  return u.fit != null && u.fit >= 6;
 }
 
 

@@ -162,6 +162,17 @@ export function combinedScore(fit, overlapCount, commented, nPosts, hits) {
   return Math.round(score * 100) / 100;
 }
 
+// Below this many readable likers on a post, check all of its commenters as well.
+const FEW_LIKERS = 20;
+// Accounts with no sign of the target role in their name are sampled: after this many from one post without a
+// match, the rest wait and other posts are tried first.
+const COLD_AFTER = 7;
+// A post is full of the right people when at least this share of its accounts (and 3 of them) have such a name.
+// Then everyone there is worth a visit: plenty of agents don't mention it in their name.
+const DENSE_SHARE = 0.1;
+// This many profiles checked from one post, of any kind, without a single match: bad post, dropped for good.
+const BAD_AFTER = 10;
+
 export class Pipeline {
   constructor(run, ig, gemini, onUpdate) {
     this.run = run;
@@ -743,6 +754,12 @@ Return one item per post: its number, the score, and a reason of at most 15 word
         const post = this.nextPost();
         if (!post) {
           if (target && (await this.findMorePosts())) continue;
+          // Nothing new to open: go back to the accounts set aside from posts that looked unproductive.
+          if (target && !this.useCold && [...this.coldPosts()].some(pk => !run.posts[pk]?.bad)) {
+            this.useCold = true;
+            this.log("No new posts left. Checking the accounts set aside earlier.");
+            continue;
+          }
           if (target) {
             const empty = Object.values(run.posts).filter((p) => p.emptyRead).length;
             throw new IGStop(`Found ${leads} of ${target} leads. No unused qualifying posts remain.`
@@ -854,8 +871,10 @@ Return one item per post: its number, the score, and a reason of at most 15 word
           sources.push(`lookup (${rows.length})`);
         } else {
           const open = await this.ig.action("openLikers", { pk: p.pk });
-          rows = open.opened ? (await this.ig.action("collectLikers", { max, exclude, pk: p.pk })).users : [];
-          sources.push(open.opened ? `likes list (${rows.length})` : open.why);
+          const list = open.opened ? await this.ig.action("collectLikers", { max, exclude, pk: p.pk }) : { users: [] };
+          rows = list.users;
+          // Chrome doesn't render hidden tabs, so the list may never load past its first names there.
+          sources.push(open.opened ? `likes list (${rows.length}${list.hidden ? ", Instagram tab hidden" : ""})` : open.why);
           run.likesListFails = rows.length ? 0 : (run.likesListFails || 0) + 1;
         }
         for (const u of rows) {
@@ -885,21 +904,28 @@ Return one item per post: its number, the score, and a reason of at most 15 word
       accounts = likers.length;
       this.ingestLikers(p, likers);
 
-      // Comments: only people whose comment shows interest ("interested", "how much", "dm me"...). Skipped
-      // entirely when no interest phrases are set, since reading comments costs time on every post.
+      // Comments: people whose comment shows interest ("interested", "how much", "dm me"...) become priority
+      // leads. Instagram often returns only a few likers, so then every commenter is checked as an ordinary
+      // engager too. Skipped entirely when no interest phrases are set.
       const phrases = run.criteria?.intentKeywords || [];
       let interested = 0;
       let read = 0;
+      let others = 0;
       if (phrases.length) {
+        const fewLikers = likers.length < Math.min(FEW_LIKERS, run.options.maxLikers);
         await this.ig.banner(`Post ${n}: checking comments for interest`);
-        const { comments } = await this.ig.action("collectComments", { rounds: 1, exclude });
+        const { comments } = await this.ig.action("collectComments", { rounds: fewLikers ? 3 : 1, exclude });
         read = comments.length;
         for (const c of comments) {
           const hit = matchKeywords(c.text, phrases)[0];
-          if (!hit) continue;
+          if (!hit && !fewLikers) continue;
           this.addEngager(p.pk, c.username, "comment", c.text);
-          run.users[usernameKey(c.username)].intent = hit;
           accounts++;
+          if (!hit) {
+            others++;
+            continue;
+          }
+          run.users[usernameKey(c.username)].intent = hit;
           interested++;
           // A new intent signal can promote an already-scored profile to a lead.
           if (run.options.leadsWanted && run.users[usernameKey(c.username)].scoreTried
@@ -907,7 +933,8 @@ Return one item per post: its number, the score, and a reason of at most 15 word
         }
       }
       this.log(`Post ${n} ${p.code}: ${likers.length} likers via ${source}`
-        + (phrases.length ? `, ${interested} interested commenters (of ${read} comments)` : ""));
+        + (phrases.length ? `, ${interested} interested commenters (of ${read} comments)` : "")
+        + (others ? `, ${others} other commenters added because few likers were available` : ""));
     } catch (e) {
       if (e instanceof IGStop || e instanceof Cancelled) throw e;
       this.log(`Skipped post ${p.code}: ${e.message}`);
@@ -915,6 +942,58 @@ Return one item per post: its number, the score, and a reason of at most 15 word
     p.emptyRead = accounts === 0;
     p.engagersDone = true;
     await this.save();
+  }
+
+  /** Worth a visit before anyone else: showed interest, or the name seen on the post suggests the role. */
+  likely(u) {
+    return Boolean(u.intent) || this.nameMatch({ username: u.username, fullName: u.fullName });
+  }
+
+  /** Posts whose ordinary audience (leaving out likely accounts) produced no match in a fair sample. */
+  coldPosts() {
+    return new Set([...this.audienceTally()].filter(([, t]) => t.scored >= COLD_AFTER && !t.good).map(([pk]) => pk));
+  }
+
+  /** Per post: profiles checked (or read and waiting for a score) and how many were matches in the target area. */
+  postResults() {
+    const results = new Map();
+    for (const u of Object.values(this.run.users)) {
+      // Someone already delivered in an older run still shows that the post reaches the right people.
+      const known = Boolean(u.previousLeadRun);
+      if (isExcluded(u) && !known) continue;
+      for (const pk of new Set([...u.likes, ...u.comments.map(c => c.postPk)])) {
+        const r = results.get(pk) || { checked: 0, waiting: 0, matches: 0 };
+        if (known) r.matches++;
+        else if (u.scoreTried) {
+          r.checked++;
+          if (isMatch(u) && locationAllowed(u, this.run.criteria)) r.matches++;
+        } else if (u.profile) r.waiting++;
+        results.set(pk, r);
+      }
+    }
+    return results;
+  }
+
+  audienceTally() {
+    const tally = new Map();
+    for (const u of Object.values(this.run.users)) {
+      if (isExcluded(u)) continue;
+      const likely = this.likely(u);
+      const named = likely && this.nameMatch({ username: u.username, fullName: u.fullName });
+      for (const pk of new Set([...u.likes, ...u.comments.map(c => c.postPk)])) {
+        const t = tally.get(pk) || { total: 0, named: 0, scored: 0, matches: 0 };
+        t.total++;
+        // A promising name that turned out wrong is no evidence for the post.
+        if (named && (!u.scoreTried || isMatch(u))) t.named++;
+        if (!likely && u.scoreTried) {
+          t.scored++;
+          if (isMatch(u)) t.matches++;
+        }
+        tally.set(pk, t);
+      }
+    }
+    for (const t of tally.values()) t.good = t.matches > 0 || (t.named >= 3 && t.named / t.total >= DENSE_SHARE);
+    return tally;
   }
 
   /** Finish interrupted scoring and use cached profiles before paying for more visits. */
@@ -940,12 +1019,59 @@ Return one item per post: its number, the score, and a reason of at most 15 word
     if (cached || room <= 0) return [];
     // Return the first scores earlier, then overlap normal batches with profile visits.
     const size = Math.min(this.rapid && !run.profileVisits ? 5 : PROFILE_BATCH, room);
+    const results = target ? this.postResults() : new Map();
+    for (const [pk, r] of results) {
+      const p = run.posts[pk];
+      if (!p || p.bad || r.matches || r.checked < BAD_AFTER) continue;
+      p.bad = true;
+      this.log(`Bad post ${p.code}: ${r.checked} profiles checked, no matches. Skipping the rest.`);
+    }
+    // Until a post has a match, never visit more than BAD_AFTER of its accounts.
+    const allowed = (u) => {
+      const pks = [...new Set([...u.likes, ...u.comments.map(c => c.postPk)])].filter(pk => !run.posts[pk]?.bad);
+      const rows = pks.map(pk => {
+        if (!results.has(pk)) results.set(pk, { checked: 0, waiting: 0, matches: 0 });
+        return results.get(pk);
+      });
+      if (rows.some(r => r.matches)) return true;
+      const open = rows.filter(r => r.checked + r.waiting < BAD_AFTER);
+      open.forEach(r => r.waiting++);
+      return open.length > 0;
+    };
+    // Likely names and interested commenters are still checked on an unproductive post; the rest wait.
+    const cold = target && !this.useCold ? this.coldPosts() : new Set();
+    for (const pk of cold) {
+      const p = run.posts[pk];
+      if (!p || p.coldLogged || p.bad) continue;
+      p.coldLogged = true;
+      this.log(`Post ${p.code}: no matches among ${COLD_AFTER}+ ordinary profiles, moving on.`);
+    }
+    const waits = (u) => cold.size && !this.likely(u)
+      && [...u.likes, ...u.comments.map(c => c.postPk)].every(pk => cold.has(pk));
     // Score each name once per selection, never reject an ambiguous account by name.
-    return users.filter(u => !u.profileFetched && (u.intent || u.likes.length)
+    const ranked = users.filter(u => !u.profileFetched && (u.intent || u.likes.length || u.comments.length)
         && !(run.criteria?.publicOnly && u.privateHint))
       .map(u => ({ u, priority: this.nameMatch(u), posts: overlap(u) }))
+      .filter(({ u }) => !waits(u))
       .sort((a, b) => Boolean(b.u.intent) - Boolean(a.u.intent) || b.priority - a.priority || b.posts - a.posts)
-      .slice(0, size).map(entry => entry.u);
+      .map(entry => entry.u);
+    if (!target) return ranked.slice(0, size);
+    // Take accounts in order, checking each one's posts as it is picked so skipped people never use up a slot.
+    const pick = (list, max) => {
+      const out = [];
+      for (const u of list) {
+        if (out.length >= max) break;
+        if (allowed(u)) out.push(u);
+      }
+      return out;
+    };
+    if (this.useCold) return pick(ranked, size);
+    // Posts with an ordinary match or many fitting names get full batches. Others are only sampled.
+    const proven = new Set([...this.audienceTally()].filter(([, t]) => t.good).map(([pk]) => pk));
+    const eager = u => this.likely(u) || [...u.likes, ...u.comments.map(c => c.postPk)].some(pk => proven.has(pk));
+    const first = pick(ranked.filter(eager), size);
+    const sample = pick(ranked.filter(u => !eager(u)), Math.min(size - first.length, COLD_AFTER));
+    return [...first, ...sample];
   }
 
   async visitProfiles(batch, cache, checkpoint = true) {

@@ -214,11 +214,11 @@ function builtinPresets() {
     name: "Strata: Realtors (ICP v2)",
     builtin: true,
     values: {
-      query: "real estate lead generation for agents",
-      seedHashtags: "realestatemarketing, realtortips, realestateagent, listingagent, realtorsofinstagram, realestatecoach",
-      avoid: "just listed, just sold, open house, giveaway, motivational quotes, memes",
+      query: "how realtors get more leads, listings and clients: real estate lead generation and prospecting",
+      seedHashtags: "realestateleads, realtorleads, realestateleadgeneration, realestateprospecting, realtortips, realestatecoach",
+      avoid: "just listed, just sold, giveaway, motivational quotes, memes, home staging, video editing, drone footage, listing photography",
       intentKeywords: "interested, more info, details, how much, price, dm me, send me, sign me up, need this, how do I",
-      minLikes: 500, minVideoSeconds: 10, videoOnly: true,
+      minLikes: 200, minVideoSeconds: 10, videoOnly: true,
       persona: "Practicing residential real estate agents (solo agents or small team leads with 1-5 agents) who sell homes for a living, "
         + "of any follower count. Everyday working agents, not real estate influencers, content creators or coaches.",
       roles: "realtor, real estate agent, broker associate, listing agent, team lead",
@@ -226,10 +226,12 @@ function builtinPresets() {
         + "mortgage lender, loan officer, title and escrow, home inspector, stager, photographer, wholesaler, investor, "
         + "commercial broker, property manager, brand, meme page",
       country: "United States or Canada", location: "",
-      keywords: "realtor, real estate agent, broker, listing agent, team lead, Keller Williams, eXp Realty, RE/MAX, Compass, "
+      keywords: "realtor, real estate, realty, sells homes, real estate agent, broker, listing agent, team lead, Keller Williams, eXp Realty, RE/MAX, Compass, "
         + "Coldwell Banker, Century 21, Berkshire Hathaway, Sotheby's, Douglas Elliman, Redfin, DRE",
       minFollowers: "", maxFollowers: "", publicOnly: false, locationMode: "only", excludeUnknownLocation: false,
-      brief: "Target practicing residential agents with 2+ years licensed and $3M-$15M+ in annual closed volume (8-30+ deals a year), "
+      brief: "Posts must teach agents how to get leads, listings or clients (prospecting, scripts, follow-up, seller and buyer leads). "
+        + "Score general real estate marketing, branding, filming, editing and showing tips 4 or lower. "
+        + "Target practicing residential agents with 2+ years licensed and $3M-$15M+ in annual closed volume (8-30+ deals a year), "
         + "in mid-to-high price US and Canadian markets ($400K+ median). Follower count does not matter: there is no minimum or "
         + "maximum, and smaller personal accounts (a few hundred to a few thousand followers) are preferred, because they belong "
         + "to agents who sell homes rather than content. Score real estate influencers, coaches, course sellers and accounts whose "
@@ -775,7 +777,7 @@ function renderPosts(run) {
       <td><a href="https://www.instagram.com/p/${esc(p.code)}/" target="_blank">${esc(p.code)}</a>
         <div class="sub">@${esc(p.author)}</div></td>
       <td class="num">${p.relevance ?? "–"}</td>
-      <td>${p.selected ? "✓" : ""}</td>
+      <td>${p.bad ? `<span class="tag-out">Bad post</span>` : p.selected ? "✓" : ""}</td>
       <td>${esc(postType(p))}</td>
       <td class="num">${fmt(p.likeCount)}</td>
       <td class="num">${fmt(p.views)}</td>

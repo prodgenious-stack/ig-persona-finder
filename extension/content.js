@@ -203,7 +203,7 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
     const triggers = likeTriggers();
     if (!triggers.length) return { opened: false, why: "no like count or 'others' button found on the page" };
     for (const t of fast ? triggers.slice(0, 2) : triggers) {
-      t.scrollIntoView({ block: "center", behavior: "smooth" });
+      t.scrollIntoView({ block: "center", behavior: "instant" });
       mark(t);
       banner("Opening the likes list…");
       if (!fast) await pause(600, 1100);
@@ -253,8 +253,11 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
       banner(`Reading likers… ${users.size}`);
       const scroller = findScrollable(root) || document.scrollingElement;
       if (fast && !onLikesPage && scroller === document.scrollingElement && stale) break;
-      scroller.scrollBy({ top: scroller.clientHeight * 0.8, behavior: fast ? "instant" : "smooth" });
+      scroller.scrollBy({ top: scroller.clientHeight * 0.8, behavior: "instant" });
       await pause(1100, 1900);
+      // The next names load over the network. Move on as soon as they appear, but don't give up before then.
+      await waitFor(() => (replies()?.length || 0) > processed ||
+        [...userLinks(root)].some((u) => !users.has(u.toLowerCase()) && !skip.has(u.toLowerCase())), 2500);
       stale = users.size === before ? stale + 1 : 0;
     }
 
@@ -263,7 +266,7 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
     if (close) close.click();
     else if (!onLikesPage) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     if (!fast) await pause(500, 900);
-    return { users: [...users.values()].slice(0, max) };
+    return { users: [...users.values()].slice(0, max), hidden: document.hidden };
   }
 
   /** Read commenters (username + text) from the post page, loading more a few times. */
@@ -281,7 +284,7 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
         const scroller = findScrollable(scope);
         if (!scroller) break;
         banner("Scrolling comments…");
-        scroller.scrollBy({ top: scroller.clientHeight, behavior: "smooth" });
+        scroller.scrollBy({ top: scroller.clientHeight, behavior: "instant" });
       }
       await pause(1300, 2200);
     }
@@ -443,7 +446,7 @@ if (window.__igPersonaAgent?.runtime !== chrome.runtime) {
       banner(`Scrolling search results… ${grid.size} posts so far`);
       if (dry >= 3 || i >= limit) break;
       const el = document.scrollingElement;
-      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      el.scrollTo({ top: el.scrollHeight, behavior: "instant" });
       await pause(1500, 2500);
     }
     const embedded = [...document.querySelectorAll('script[type="application/json"]')]

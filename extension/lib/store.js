@@ -30,9 +30,9 @@ export const DEFAULT_OPTIONS = {
   videoOnly: true,    // skip photos and carousels
   minVideoSeconds: 10, // skip clips shorter than this
   judgeTop: 40,       // posts sent to the Gemini judge
-  leadsWanted: 25,    // keep opening posts and visiting profiles until this many leads (0 = until the caps)
+  leadsWanted: 10,    // keep opening posts and visiting profiles until this many leads (0 = until the caps)
   skipPreviousLeads: true, // skip matching accounts found in older runs before visiting/scoring
-  leadsNeedContact: true, // only count leads that have a phone or email
+  leadsNeedContact: false, // true: only count leads that have a phone or email
   topPosts: 40,       // cap when leadsWanted is 0: posts opened in the Instagram tab
   minRelevance: 6,    // minimum judge score 0-10
   maxLikers: 150,     // likers read per post

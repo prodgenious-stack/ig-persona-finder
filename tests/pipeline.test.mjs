@@ -259,7 +259,7 @@ test('100 leads from one post: no second source, judge batch, prescreen, or surp
   assert.equal(calls.posts.length, 1);
   assert.equal(calls.profiles.length, 100);
   assert.equal(calls.screens.length, 0);
-  assert.deepEqual(calls.scores.map(b => b.length), [15, 15, 15, 15, 15, 15, 10]);
+  assert.deepEqual(calls.scores.map(b => b.length), [7, 15, 15, 15, 15, 15, 15, 3]); // a sample, then full batches
   assert.equal(calls.segments, 0);
   assert.equal((await store.loadRun(run.id)).leadsFound, 100);
   assert.equal((await store.listRuns())[0].leadsFound, 100);
@@ -623,7 +623,7 @@ test('Rapid overlaps scoring with a single Instagram reader, respects remaining 
   assert.equal(run.leadsFound, 19);
   assert.equal(calls.profiles.length, 19);
   assert.ok(overlap);
-  assert.deepEqual(calls.scores.map(s => s.length), [5,14]);
+  assert.deepEqual(calls.scores.map(s => s.length), [5, 5, 9]); // at most 10 from a post until its first match is scored
   assert.equal(run.session.bundled, 0);
 });
 
@@ -827,4 +827,134 @@ test('an Instagram action block sets a shared hold while login prompts do not',a
   assert.equal(await getHold(),undefined);
   assert.throws(()=>client.checkState({blocked:true}),RateLimited);
   await assert.rejects(limitClient().ensureSession(),RateLimited);
+});
+
+test('all commenters are checked when few likers load, and only interested ones otherwise', async () => {
+  for (const [likers, expected] of [[3, ['Curious', 'Chatty']], [20, ['Curious']]]) {
+    const { run, pipeline, ig } = await scenario(5, {}, { intentKeywords: ['more info'] });
+    const action = ig.action;
+    ig.action = async (name, args) => {
+      if (name === 'collectLikers') {
+        return { hidden: true, users: Array.from({ length: likers }, (_, i) => ({ username: 'agent' + i })) };
+      }
+      if (name === 'collectComments') {
+        return { comments: [{ username: 'Curious', text: 'more info please' }, { username: 'Chatty', text: 'great tips' }] };
+      }
+      return action(name, args);
+    };
+    ig.getJson = async () => ({ users: [] });
+    run.posts.a = { pk: 'a', code: 'a', selected: true };
+    await pipeline.readPost(run.posts.a, 1);
+    const commenters = Object.values(run.users).filter(u => u.comments.length);
+    assert.deepEqual(commenters.map(u => u.username), expected);
+    assert.equal(run.users.curious.intent, 'more info');
+    assert.equal(run.users.chatty?.intent, undefined);
+    assert.match(run.log.at(-1), /Instagram tab hidden/);
+    // Ordinary commenters must actually reach the profile visit queue.
+    run.options.leadsWanted = 100;
+    const queue = [];
+    for (let batch; (batch = await pipeline.nextProfiles({})).length;) {
+      for (const u of batch) { queue.push(u.username); u.profileFetched = true; }
+    }
+    assert.equal(queue.includes('Chatty'), expected.includes('Chatty'));
+  }
+});
+
+test('a post with no matches is left early, and its accounts are checked only when posts run out', async () => {
+  const { run, pipeline } = await scenario(1);
+  run.posts.a = { pk: 'a', code: 'a', selected: true, engagersDone: true };
+  for (let i = 0; i < 60; i++) pipeline.addEngager('a', 'person' + i, 'like');
+  pipeline.addEngager('a', 'asker', 'comment', 'more info');
+  run.users.asker.intent = 'more info';
+  run.options.leadsWanted = 100;
+  const drain = async () => {
+    let n = 0;
+    for (let batch; (batch = await pipeline.nextProfiles({})).length;) {
+      for (const u of batch) { Object.assign(u, { profile: {}, profileFetched: true, scoreTried: true, fit: 0 }); n++; }
+    }
+    return n;
+  };
+  const first = await drain();
+  assert.equal(first, 8); // the interested commenter plus a sample of 7
+  assert.equal(run.users.asker.scoreTried, true);
+  assert.ok(run.log.some(l => /moving on/.test(l)));
+  // The same people engaging with a fresh post are worth checking again.
+  const waiting = Object.values(run.users).find(u => !u.profileFetched);
+  pipeline.addEngager('b', waiting.username, 'like');
+  assert.deepEqual((await pipeline.nextProfiles({})).map(u => u.username), [waiting.username]);
+  waiting.profileFetched = waiting.scoreTried = true; waiting.fit = 0;
+  pipeline.findMorePosts = async () => false;
+  pipeline.visitProfiles = async batch => batch.forEach(u => Object.assign(u, { profileFetched: true, scoreTried: true, fit: 0 }));
+  await assert.rejects(pipeline.collect(), /No unused qualifying posts/);
+  // Two more from the set-aside group make ten without a match: a bad post, so the rest are never visited.
+  assert.equal(run.posts.a.bad, true);
+  assert.equal(Object.values(run.users).filter(u => u.profileFetched).length, 10);
+});
+
+test('likely names are visited first and do not keep an unproductive audience going', async () => {
+  const { run, pipeline } = await scenario(100, {}, { roles: ['realtor'] });
+  const { Pipeline: P } = await import('../extension/lib/pipeline.js');
+  const p = new P(run, pipeline.ig, pipeline.gemini, () => {});
+  run.posts.a = { pk: 'a', code: 'a', selected: true, engagersDone: true };
+  for (let i = 0; i < 60; i++) p.addEngager('a', 'person' + i, 'like');
+  for (let i = 0; i < 3; i++) p.addEngager('a', 'jo' + i, 'like', null, 'Jo | Realtor');
+  const visited = [];
+  for (let batch; (batch = await p.nextProfiles({})).length;) {
+    for (const u of batch) {
+      visited.push(u.username);
+      Object.assign(u, { profile: {}, profileFetched: true, scoreTried: true, fit: u.fullName ? 9 : 0 });
+    }
+  }
+  assert.deepEqual(visited.slice(0, 3), ['jo0', 'jo1', 'jo2']);
+  assert.equal(visited.length, 10);
+});
+test('an interested comment alone does not lower the bar for a match', async () => {
+  const { isMatch } = await import('../extension/lib/leads.js');
+  assert.equal(isMatch({ fit: 5, intent: 'price' }), false);
+  assert.equal(isMatch({ fit: 6, intent: 'price' }), true);
+});
+
+test('everyone on a post full of likely names is visited, even without an ordinary match yet', async () => {
+  const { run, pipeline } = await scenario(100, {}, { roles: ['realtor'] });
+  const p = new Pipeline(run, pipeline.ig, pipeline.gemini, () => {});
+  run.posts.a = { pk: 'a', code: 'a', selected: true, engagersDone: true };
+  for (let i = 0; i < 27; i++) p.addEngager('a', 'person' + i, 'like');
+  for (let i = 0; i < 3; i++) p.addEngager('a', 'jo' + i, 'like', null, 'Jo | Realtor');
+  let visited = 0;
+  for (let batch; (batch = await p.nextProfiles({})).length;) {
+    for (const u of batch) {
+      visited++;
+      Object.assign(u, { profile: {}, profileFetched: true, scoreTried: true, fit: u.fullName ? 9 : 0 });
+    }
+  }
+  assert.equal(visited, 30);
+  assert.equal(p.coldPosts().size, 0);
+});
+
+test('ten checked profiles without a match mark a bad post and drop the rest, likely names included', async () => {
+  for (const rapid of [false, true]) {
+    for (const key of Object.keys(storage)) delete storage[key];
+    const { run, pipeline, calls, ig, gemini } = await scenario(60, {}, { roles: ['realtor'], location: 'United States' });
+    ig.s = { rapid };
+    run.done.discover = run.done.rank = true;
+    for (const pk of ['bad', 'good']) run.posts[pk] = { pk, code: pk, selected: true, relevance: pk === 'bad' ? 9 : 8 };
+    pipeline.readPost = async p => {
+      p.engagersDone = true;
+      for (let i = 0; i < 40; i++) pipeline.addEngager(p.pk, `${p.pk}realtor${i}`, 'like');
+    };
+    // The bad post's people are realtors, but outside the target area.
+    const reply = gemini.json;
+    gemini.json = async (...args) => {
+      const out = await reply(...args);
+      for (const item of out.items || []) if (item.username?.startsWith('bad')) item.inArea = 'no';
+      return out;
+    };
+    pipeline.findMorePosts = async () => false;
+    await pipeline.start();
+    assert.equal(calls.profiles.filter(p => p.includes('bad')).length, 10);
+    assert.equal(calls.profiles.filter(p => p.includes('good')).length, 40);
+    assert.equal(run.posts.bad.bad, true);
+    assert.equal(run.posts.good.bad, undefined);
+    assert.ok(run.log.some(l => /Bad post bad: 10 profiles/.test(l)));
+  }
 });
