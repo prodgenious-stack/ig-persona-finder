@@ -150,3 +150,32 @@ test('The real content script installs once, recovers from an old marker and ref
   handlers[0]({type:'ig-action',documentId:'old',action:'readProfile'},null,r=>reply=r);
   assert.ok(reply.pageChanged);
 });
+
+test('the content script ignores preloaded posts outside the grid and rejects a changed reel', async () => {
+  const parse = await import('../extension/lib/parse.js');
+  const source = readFileSync(new URL('../extension/content.js', import.meta.url), 'utf8')
+    .replaceAll('await import(chrome.runtime.getURL("lib/parse.js"))', 'parse');
+  const location = new URL(url);
+  const media = ['ABC', 'DEF', 'GHI'].map((code, i) => ({ code, pk: String(i + 1), caption: 'Realtor leads' }));
+  const links = ['/user/reel/ABC/', '/p/DEF/'].map(path => ({ href: origin + path, style: {} }));
+  let handle;
+  vm.runInNewContext(source, {
+    parse, URL, location, window: { addEventListener() {}, postMessage() {} },
+    crypto: { randomUUID: () => 'doc' }, performance: { getEntriesByType: () => [] },
+    chrome: { runtime: { onMessage: { addListener(fn) { handle = fn; } } } },
+    document: {
+      body: { innerText: '' }, getElementById: () => ({}), querySelector: () => ({}),
+      querySelectorAll: sel => sel.startsWith('script') ? [{ textContent: JSON.stringify(media) }] : links,
+    },
+  });
+  const invoke = (action, args) => new Promise(resolve => handle({ type: 'ig-action', action, args }, null, resolve));
+  const grid = await invoke('collectSearchResults', { scrolls: 0 });
+  assert.equal(grid.ok, true, grid.error);
+  assert.deepEqual(Array.from(grid.result.posts, p => p.code), ['ABC', 'DEF']);
+  location.pathname = '/reel/GHI/';
+  const direct = await invoke('collectSearchResults', { directCode: 'GHI' });
+  assert.deepEqual(Array.from(direct.result.posts, p => p.code), ['GHI']);
+  for (const action of ['openLikers', 'collectLikers', 'collectComments']) {
+    assert.equal((await invoke(action, { expectedCode: 'ABC' })).pageChanged, true);
+  }
+});

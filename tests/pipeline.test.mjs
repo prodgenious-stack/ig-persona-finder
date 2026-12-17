@@ -958,3 +958,105 @@ test('ten checked profiles without a match mark a bad post and drop the rest, li
     assert.ok(run.log.some(l => /Bad post bad: 10 profiles/.test(l)));
   }
 });
+
+test('Strata screens captions locally and requires an on-topic quote even at minimum relevance zero', async () => {
+  const { run, pipeline, gemini } = await scenario(1, { leadGenOnly: true, minRelevance: 0 });
+  const captions = [
+    'House tour #realestateleads #leadgen', 'Content calendar for Realtors', '',
+    'Get more leads by updating your logo', 'Prospecting for sellers', 'Facebook ads for brokers',
+    'How to generate seller leads with this call script',
+  ];
+  pipeline.addPosts(captions.map((caption, i) => ({
+    caption, pk: String(i), code: 'clip' + i, likeCount: 600, isVideo: true, imageUrl: 'unused',
+  })), 'grid');
+  let judges = 0;
+  gemini.json = async (prompt, schema) => {
+    judges++;
+    assert.equal(prompt.length, 5);
+    assert.ok(schema.properties.items.items.required.includes('evidence'));
+    return { items: [
+      { post: 1, teachesLeadGen: false, evidence: 'Get more leads', score: 10 },
+      { post: 2, teachesLeadGen: true, evidence: 'cold calling scripts', score: 10 },
+      { post: 3, score: 10 },
+      { post: 4, teachesLeadGen: true, evidence: 'Generate seller leads with this call script', score: 9 },
+    ] };
+  };
+  await pipeline.rank();
+  assert.equal(judges, 1);
+  assert.deepEqual(Object.values(run.posts).filter(p => p.selected).map(p => p.code), ['clip6']);
+  assert.equal(pipeline.nextPost().code, 'clip6');
+  assert.match(run.posts[0].filtered, /caption/);
+  assert.match(run.posts[4].reason, /verifiable/);
+  run.posts[6].engagersDone = true;
+  run.posts[4].selected = true;
+  run.posts[4].previewLikers = [{ username: 'unrelated' }];
+  await pipeline.primeLikers();
+  assert.equal(run.users.unrelated, undefined);
+  assert.equal(pipeline.nextPost(), undefined);
+});
+
+test('the open page cannot expand, including a resumed run with old expansion settings', async () => {
+  const url = 'https://www.instagram.com/explore/search/keyword/?q=realtorleads';
+  const { run, pipeline, calls, gemini } = await scenario(2, {
+    discoveryMode: 'exact', expandSearches: true, leadGenOnly: true,
+  }, { exactSearches: [url], fromOpenPage: url });
+  run.expansion = { hashtags: ['realtor'], keywords: ['finance'] };
+  gemini.json = async () => assert.fail('no judging or expanding off-topic content');
+  await pipeline.start();
+  assert.equal(run.status, 'paused');
+  assert.equal(calls.pages.length, 2);
+  assert.ok(calls.pages.every(path => url.endsWith(path)));
+  assert.deepEqual(calls.sources, []);
+  assert.deepEqual(calls.posts, []);
+  assert.deepEqual(calls.profiles, []);
+});
+
+test('strict direct links cannot bypass ranking or import suggested posts', async () => {
+  const url = 'https://www.instagram.com/reel/ABC/';
+  const { run, pipeline, ig } = await scenario(1, { discoveryMode: 'exact', leadGenOnly: true },
+    { exactSearches: [url], fromOpenPage: url });
+  ig.action = async (action, args) => {
+    assert.equal(action, 'collectSearchResults');
+    assert.equal(args.directCode, 'ABC');
+    return { posts: [
+      { pk: '1', code: 'ABC', caption: 'Home tour', isVideo: true, likeCount: 900 },
+      { pk: '2', code: 'DEF', caption: 'Seller leads', isVideo: true, likeCount: 900 },
+    ] };
+  };
+  await pipeline.start();
+  assert.equal(run.status, 'paused');
+  assert.deepEqual(Object.keys(run.posts), ['1']);
+  assert.equal(run.posts[1].selected, false);
+  assert.deepEqual(run.users, {});
+});
+
+test('Rapid verifies current Strata engagement instead of recycling prior likers', async () => {
+  const { run, pipeline, ig, calls, gemini } = await scenario(1, { leadGenOnly: true });
+  ig.s = { rapid: true };
+  const json = gemini.json;
+  gemini.json = async (prompt, schema) => {
+    const result = await json(prompt, schema);
+    if (Array.isArray(prompt)) for (const item of result.items) {
+      item.teachesLeadGen = true;
+      item.evidence = 'lead generation tips for real estate agents';
+    }
+    return result;
+  };
+  storage.runIndex = [{ id: 1, createdAt: new Date().toISOString() }];
+  storage['run:1'] = { id: 1, posts: { a: { code: 'post1', selected: true } }, users: { old: { username: 'old', likes: ['a'] } } };
+  run.id = 2;
+  assert.ok((await store.recentAudiences(run.id)).has('post1'));
+  await pipeline.start();
+  assert.equal(run.leadsFound, 1);
+  assert.equal(run.users.old, undefined);
+  assert.equal(calls.posts.length, 1);
+  assert.equal(calls.profiles.length, 1);
+  assert.equal(calls.ranks.length, 1);
+});
+
+test('lead source links distinguish likes and comments and deduplicate repeated comments', async () => {
+  const { engagementSources } = await import('../extension/lib/leads.js');
+  const u = { likes: ['a'], comments: [{ postPk: 'a' }, { postPk: 'b' }, { postPk: 'b' }] };
+  const sources = engagementSources(u, { posts: { a: { code: 'ABC' }, b: { code: 'DEF' } } });
+  assert.deepEqual(sources.map(s => [s.kind, s.url.split('/').at(-2)]), [['Like', 'ABC'], ['Comment', 'ABC'], ['Comment', 'DEF']]);
+});
